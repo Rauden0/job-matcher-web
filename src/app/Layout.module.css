@@ -1,0 +1,218 @@
+.shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  /* The sidebar's colour and edge continue below it on pages taller than the window. */
+  background: linear-gradient(90deg, var(--color-sidebar) 247px, var(--color-border) 247px 248px, transparent 248px);
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 248px;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-4);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-sidebar);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--color-text);
+}
+
+.active {
+  background: var(--color-muted);
+  color: var(--color-text);
+}
+
+.sidebarAccount,
+.sheetBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.sidebarAccount {
+  margin-top: auto;
+  padding: var(--space-4) var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.topbar {
+  display: none;
+}
+
+.content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-10);
+}
+
+.content:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.accountButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: calc(var(--space-2) * -1);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+.accountButton:hover {
+  background: var(--color-muted);
+}
+
+.sheet {
+  width: 100%;
+  max-width: 480px;
+  margin: auto auto 0;
+  padding: var(--space-4) var(--space-5) calc(var(--space-6) + env(safe-area-inset-bottom));
+  border: 1px solid var(--color-border);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+}
+
+.sheet::backdrop {
+  background: rgb(9 9 11 / 0.45);
+}
+
+.sheetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.sheetTitle {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .shell {
+    flex-direction: column;
+    background: none;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--topbar-height);
+    padding: 0 var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-sidebar);
+  }
+
+  .topbar .brand {
+    padding: 0;
+    font-size: 17px;
+  }
+
+  .sidebar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    width: auto;
+    height: auto;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-top: 1px solid var(--color-border);
+    border-right: 0;
+    overflow: visible;
+  }
+
+  .sidebarBrand,
+  .sidebarAccount {
+    display: none;
+  }
+
+  .links {
+    flex-direction: row;
+  }
+
+  .links > li {
+    flex: 1 1 0;
+  }
+
+  .link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    height: var(--tabbar-height);
+    border-radius: 0;
+    font-size: 12px;
+  }
+
+  .active {
+    background: transparent;
+    box-shadow: inset 0 2px 0 var(--color-text);
+  }
+
+  .content {
+    padding: var(--space-6) var(--space-4) calc(var(--tabbar-height) + var(--space-8) + env(safe-area-inset-bottom));
+  }
+}

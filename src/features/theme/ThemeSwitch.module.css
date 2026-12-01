@@ -1,0 +1,46 @@
+.switch {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--radius-md);
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.option:hover {
+  color: var(--color-text);
+}
+
+/* The pick reads by its outline, as in PillGroup, not by a slightly lighter fill alone. */
+.option:has(:checked) {
+  border-color: var(--color-text);
+  background: var(--color-muted);
+  color: var(--color-text);
+}

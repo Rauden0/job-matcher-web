@@ -1,0 +1,50 @@
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pill:hover {
+  background: var(--color-muted);
+}
+
+/* Picked reads as checked, not as a solid fill: a solid black is kept for the main action. */
+.pill[aria-pressed='true'] {
+  border-color: var(--color-text);
+  background: var(--color-muted);
+  color: var(--color-text);
+}
+
+.pill[aria-pressed='false'] {
+  color: var(--color-text-muted);
+}
+
+.pill[aria-pressed='false'] .check {
+  display: none;
+}
+
+.fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}

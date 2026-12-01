@@ -1,0 +1,9 @@
+.screen {
+  padding: var(--space-10);
+}
+
+@media (max-width: 720px) {
+  .screen {
+    padding: var(--space-6) var(--space-4);
+  }
+}

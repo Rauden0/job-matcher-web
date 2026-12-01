@@ -1,0 +1,37 @@
+name: job-matcher-web-${DEPLOY_ENV:?set DEPLOY_ENV in .env}
+
+services:
+  web:
+    # The image comes from docker-compose.override.yml, which each deploy writes next to this
+    # file (deploy/deploy.sh, deploy/deploy.cmd) and compose reads by itself.
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://job-matcher-api:8000
+      # Where the TLS proxy in front connects from; nginx reads the client from its
+      # X-Forwarded-For only there. Without it every visitor would share one per-client limit.
+      EDGE_PROXY_IP: ${EDGE_PROXY_IP:?set EDGE_PROXY_IP}
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    networks:
+      jobs:
+        # The one address the API trusts X-Forwarded-For from (its FORWARDED_ALLOW_IPS).
+        ipv4_address: ${WEB_PROXY_IP:?set WEB_PROXY_IP}
+    # nginx runs as uid 101 on 8080 and needs no capabilities.
+    cap_drop: [ALL]
+    # Nothing in the image is written at run time except the rendered config and nginx's pid and
+    # temp files: request bodies over 16 KiB (a long chat history; CV files stream to the API
+    # instead) and large API responses.
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,uid=101,gid=101,mode=0700
+      - /etc/nginx/conf.d:size=1m,uid=101,gid=101,mode=0755
+    mem_limit: 128m
+    pids_limit: 128
+    # Docker's json-file log grows without bound otherwise; as job-matcher's stack.
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  jobs:
+    name: jobs-${DEPLOY_ENV}
+    external: true

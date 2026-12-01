@@ -1,0 +1,235 @@
+name: ci
+
+on:
+  push:
+    branches: [dev, main, "release/**"]
+  pull_request:
+
+# Jobs get a read-only token unless they ask for more (image: packages: write).
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: deploy/test/deploy.test.sh
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  # The built image behind an echo API: proxy headers on every /api location, security headers
+  # and cache headers, which the e2e run against `vite preview` never sees. Then the e2e suite
+  # against the image itself, so nginx's CSP and headers meet the real pages.
+  image-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: docker build -t job-matcher-web:ci .
+      - run: nginx/test/smoke.sh job-matcher-web:ci
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      # Every /api call is mocked in the browser; the upstream points nowhere.
+      - run: |
+          docker run -d --name web -p 127.0.0.1:4318:8080 -e API_UPSTREAM=http://127.0.0.1:9 job-matcher-web:ci
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:4318/healthz && break; sleep 1; done
+      - run: E2E_BASE_URL=http://127.0.0.1:4318 npm run test:e2e
+      # Cloudflare's real widget with its always-pass test site key (from the mocked API), under
+      # the image's CSP: the other specs run without a site key and the unit tests stub the widget.
+      - run: E2E_BASE_URL=http://127.0.0.1:4318 E2E_TURNSTILE=1 npx playwright test e2e/turnstile.spec.ts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-report-image
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  image:
+    needs: [check, e2e, image-check]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/job-matcher-web" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.name.outputs.image }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Where a push deploys:
+  #   release/*  deploy-local, environment staging, whatever any variable says;
+  #   main       only with the repository variable PRODUCTION_TARGET: "local" runs deploy-local
+  #              with environment production, "vps" runs this job; unset, empty or anything
+  #              else deploys nothing.
+  # This job deploys production to the VPS over SSH, with the DEPLOY_* secrets.
+  deploy:
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.PRODUCTION_TARGET == 'vps'
+    runs-on: ubuntu-latest
+    environment: production
+    # One deploy per environment at a time, across branches and runs; a newer one waits and
+    # never cancels a deploy half done. deploy-local uses the same group for production.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    # A hung SSH session or pull ends here instead of after GitHub's 6 hours.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_ENV: production
+      IMAGE: ${{ needs.image.outputs.image }}
+      IMAGE_TAG: ${{ github.sha }}
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+      # Secrets reach the scripts as environment variables, never spliced into their text.
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      # An unset secret would otherwise surface halfway, as an ssh or scp error about "@".
+      - name: Check deploy settings
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          missing=""
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Set these secrets on the $DEPLOY_ENV environment or the repository:$missing"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Upload compose file and deploy script
+        run: scp deploy/docker-compose.yml deploy/deploy.sh "$TARGET:/opt/job-matcher-web/$DEPLOY_ENV/"
+      # deploy.sh records the image on the server and goes back to the one before when the new
+      # one does not turn healthy. up --wait has no limit of its own there, so this one counts.
+      - name: Pull and restart, or roll back
+        timeout-minutes: 15
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+          ssh "$TARGET" "bash /opt/job-matcher-web/$DEPLOY_ENV/deploy.sh '$DEPLOY_ENV' '$IMAGE:$IMAGE_TAG'"
+
+  # Deploys on the machine with a self-hosted runner labelled jobs-local: staging for release/*,
+  # production for main with PRODUCTION_TARGET=local. The variable LOCAL_DEPLOY_ROOT holds
+  # <root>\job-matcher-web\<env>\.env on that machine.
+  deploy-local:
+    needs: image
+    if: startsWith(github.ref, 'refs/heads/release/') || (github.ref == 'refs/heads/main' && vars.PRODUCTION_TARGET == 'local')
+    runs-on: [self-hosted, jobs-local]
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+    # As in deploy: two release branches share the staging stack, and production has one group
+    # whichever job deploys it.
+    concurrency:
+      group: deploy-${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+      cancel-in-progress: false
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+      DEPLOY_DIR: ${{ vars.LOCAL_DEPLOY_ROOT }}\job-matcher-web\${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+      IMAGE: ${{ needs.image.outputs.image }}
+      IMAGE_TAG: ${{ github.sha }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      # Without the root, DEPLOY_DIR would be \job-matcher-web\<env> on the current drive.
+      - name: Check deploy settings
+        env:
+          LOCAL_DEPLOY_ROOT: ${{ vars.LOCAL_DEPLOY_ROOT }}
+        run: |
+          @echo off
+          if "%LOCAL_DEPLOY_ROOT%"=="" (
+            echo ::error::Set the variable LOCAL_DEPLOY_ROOT on the %DEPLOY_ENV% environment or the repository.
+            exit /b 1
+          )
+          if not exist "%DEPLOY_DIR%\.env" (
+            echo ::error::%DEPLOY_DIR%\.env is missing: make it from deploy\.env.example.
+            exit /b 1
+          )
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Pull and restart, or roll back
+        timeout-minutes: 15
+        # cmd echoes each line once expanded, the token in the login line too: echo off first.
+        run: |
+          @echo off
+          copy /Y deploy\docker-compose.yml "%DEPLOY_DIR%\docker-compose.yml" || exit /b 1
+          echo %GHCR_TOKEN%| docker login ghcr.io -u %GITHUB_ACTOR% --password-stdin || exit /b 1
+          call deploy\deploy.cmd %DEPLOY_ENV% "%IMAGE%:%IMAGE_TAG%" || exit /b 1

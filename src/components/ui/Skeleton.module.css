@@ -1,0 +1,44 @@
+.skeleton {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--color-muted), var(--color-skeleton), var(--color-muted));
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+.line {
+  height: 14px;
+}
+
+.title {
+  height: 24px;
+  width: 70%;
+}
+
+.block {
+  height: 64px;
+}
+
+.card {
+  height: 108px;
+  border-radius: var(--radius-lg);
+}
+
+.short {
+  width: 45%;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

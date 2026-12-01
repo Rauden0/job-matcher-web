@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.github
+deploy
+playwright-report
+test-results
+coverage
+e2e
+nginx/test
+*.md
+# Local env files: Vite would bake their VITE_ values into the production bundle.
+.env*
+*.local

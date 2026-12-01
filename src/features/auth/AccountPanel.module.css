@@ -1,0 +1,173 @@
+.account {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.pitch {
+  font-size: 13px;
+  color: var(--color-text-soft);
+}
+
+.providers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.providersRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.provider {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.provider > svg {
+  flex: none;
+}
+
+/* The sidebar is narrow: the label may wrap rather than push the mark out. */
+.providers .provider {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) 10px;
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+}
+
+.compact {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+
+/* Google's light button: white, a grey outline, the coloured G on the left. */
+.google {
+  border-color: #747775;
+  background: #ffffff;
+  color: #1f1f1f;
+}
+
+.google:hover {
+  background: #f2f2f2;
+}
+
+.github,
+.otherProvider {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.github:hover,
+.otherProvider:hover {
+  background: var(--color-primary-hover);
+}
+
+/* Google's dark button, for the dark theme picked in the account or the system's dark mode. */
+:global(:root[data-theme='dark']) .google {
+  border-color: #8e918f;
+  background: #131314;
+  color: #e3e3e3;
+}
+
+:global(:root[data-theme='dark']) .google:hover {
+  background: #1f1f20;
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .google {
+    border-color: #8e918f;
+    background: #131314;
+    color: #e3e3e3;
+  }
+
+  :global(:root:not([data-theme='light'])) .google:hover {
+    background: #1f1f20;
+  }
+}
+
+.prompt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--color-text-soft);
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--color-muted);
+  color: var(--color-text-soft);
+  font-size: 14px;
+  font-weight: 600;
+  object-fit: cover;
+}
+
+.who {
+  min-width: 0;
+}
+
+.name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.email {
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.small {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.confirm > legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}

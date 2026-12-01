@@ -1,0 +1,184 @@
+# The scheme the browser used: the TLS proxy in front (Caddy) sets X-Forwarded-Proto; without it
+# this server is the edge.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+# The API's part of the path, still percent-encoded, with the query. `rewrite` works on the
+# decoded path and would hand the API an id's %2F as a real slash, which can reach another route.
+map $request_uri $api_uri {
+    "~^/api(?<rest>/.*)$" $rest;
+    default "";
+}
+
+# The access log keeps no query strings: they carry CV-derived search text, the CV id and the
+# OAuth callback's code and state, which do not belong in a log next to the client's address.
+# The path is the one the browser sent ($uri would be /index.html for every app route). No
+# referer or raw X-Forwarded-For either: $remote_addr is the client resolved below. The last field
+# is the request id the API logs too and the app shows with an error. (The error log still quotes
+# the whole request line when the API cannot be reached.)
+map $request_uri $request_path {
+    "~^(?<path_only>[^?]*)" $path_only;
+}
+log_format noquery '$remote_addr [$time_local] "$request_method $request_path $server_protocol" '
+                   '$status $body_bytes_sent $request_time "$http_user_agent" $request_id';
+
+# CV uploads in progress, per client ($remote_addr is resolved through the TLS edge first).
+limit_conn_zone $binary_remote_addr zone=cv_uploads:1m;
+
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    server_tokens off;
+    access_log /var/log/nginx/access.log noquery;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    # Caches must keep the compressed and plain copies apart. Requests come through the TLS proxy
+    # in front, which may add Via; without `any` those would never be compressed.
+    gzip_vary on;
+    gzip_proxied any;
+
+    # Resolve the API per request through Docker's DNS, so the site starts and serves the app
+    # even while the API is down or not deployed yet (requests to /api then get a 502).
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $api ${API_UPSTREAM};
+
+    # Who the client is. The TLS edge in front (Caddy, Cloudflare) connects from EDGE_PROXY_IP
+    # and puts the client it saw last in X-Forwarded-For; entries further left were written by
+    # the client and are skipped. A connection from anywhere else keeps its own address. From
+    # here on $remote_addr is the client: in the log and in what the API gets
+    # (proxy-headers.conf).
+    set_real_ip_from ${EDGE_PROXY_IP};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    # The API refuses bodies over 256 KiB itself (413 with a JSON body); this stops anything
+    # far larger here. CV files (up to 5 MiB) have their own location below.
+    client_max_body_size 512k;
+
+    # The API and the app share this origin: the browser sends the API's host-only session
+    # cookie (__Host-jm_session) with every /api call, and Sec-Fetch-Site is same-origin, which
+    # the API's CSRF check requires. Set-Cookie passes through unchanged. The API sets its own
+    # security headers on its responses.
+
+    # Answers from the agent stream as server-sent events; buffering would hold them back.
+    location = /api/chat {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 330s;
+    }
+
+    # A CV file of up to 5 MiB in a multipart body; the API checks the exact limit and answers
+    # 413 itself. Reading a long PDF takes longer than a JSON call. The body streams to the API
+    # instead of waiting in a temp file: /tmp is a 32 MiB tmpfs that a few slow uploads would
+    # fill, failing every request that spills to disk. A client trickling its body, or holding
+    # more than three uploads open, is cut off.
+    location = /api/cv/file {
+        include /etc/nginx/snippets/api-proxy.conf;
+        client_max_body_size 6m;
+        client_body_timeout 15s;
+        proxy_request_buffering off;
+        # Also streams a chunked body, which HTTP/1.0 would buffer.
+        proxy_http_version 1.1;
+        limit_conn cv_uploads 3;
+        limit_conn_status 429;
+        proxy_read_timeout 120s;
+    }
+
+    # Sign-in runs through the API by plain navigation: its 302s to the provider and back, with
+    # the session cookie in Set-Cookie, pass through untouched (no Location rewriting), and no
+    # answer about who is signed in may be stored by a browser or a cache on the way.
+    location /api/auth/ {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_redirect off;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
+        proxy_read_timeout 60s;
+    }
+
+    # The Turnstile site key the CV card shows its widget with: the API's setting, the same for
+    # everyone, so its own Cache-Control passes through.
+    location = /api/auth/captcha {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_read_timeout 10s;
+    }
+
+    # The rest of what the app calls: pasted CVs and the account's CVs, deleting one, the search
+    # and a job; and readiness for the uptime monitor.
+    location = /api/cv {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_read_timeout 60s;
+    }
+
+    location /api/cv/ {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_read_timeout 60s;
+    }
+
+    location /api/jobs/ {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_read_timeout 60s;
+    }
+
+    # A proxied prefix that ends in a slash makes nginx answer its slash-less form with a 301 to
+    # the prefix; these exact matches keep that form refused like every other unused API path.
+    location = /api/jobs {
+        include /etc/nginx/snippets/security-headers.conf;
+        return 404;
+    }
+
+    location = /api/auth {
+        include /etc/nginx/snippets/security-headers.conf;
+        return 404;
+    }
+
+    location = /api/readyz {
+        include /etc/nginx/snippets/api-proxy.conf;
+        proxy_read_timeout 10s;
+    }
+
+    # Nothing else of the API is for browsers on this origin: its docs pages run CDN scripts
+    # without a CSP next to the session cookie, and the OpenAPI schema, the ingest API, metrics and
+    # its old page at / have no use here. Locations match the normalised path, so ../ and %2e%2e
+    # cannot climb out of an allowed prefix.
+    location /api/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        return 404;
+    }
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Hashed file names: cached for good. Only what exists, so a 404 is never cached as immutable
+    # (add_header without `always` skips error responses).
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Files in the site root keep their names across deploys: cached for an hour only.
+    location = /favicon.svg {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=3600";
+        try_files $uri =404;
+    }
+
+    # Always revalidated, so a deploy never leaves a browser on a bundle whose assets are gone.
+    location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location / {
+        include /etc/nginx/snippets/security-headers.conf;
+        try_files $uri /index.html;
+    }
+}
